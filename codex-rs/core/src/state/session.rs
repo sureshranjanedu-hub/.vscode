@@ -2,8 +2,10 @@
 
 use codex_protocol::models::ResponseItem;
 
+use crate::client_common::Prompt;
 use crate::codex::SessionConfiguration;
 use crate::conversation_history::ConversationHistory;
+use crate::conversation_history::ResponsesApiChainState;
 use crate::protocol::RateLimitSnapshot;
 use crate::protocol::TokenUsage;
 use crate::protocol::TokenUsageInfo;
@@ -42,6 +44,14 @@ impl SessionState {
         self.history.replace(items);
     }
 
+    pub(crate) fn reset_responses_api_chain(&mut self) {
+        self.history.reset_responses_api_chain();
+    }
+
+    pub(crate) fn set_responses_api_chain(&mut self, chain: ResponsesApiChainState) {
+        self.history.set_responses_api_chain(chain);
+    }
+
     // Token/rate limit helpers
     pub(crate) fn update_token_info_from_usage(
         &mut self,
@@ -68,4 +78,60 @@ impl SessionState {
     pub(crate) fn set_token_usage_full(&mut self, context_window: i64) {
         self.history.set_token_usage_full(context_window);
     }
+
+    pub(crate) fn prompt_for_turn(&mut self, supports_responses_api_chaining: bool) -> Prompt {
+        let prompt_items = self.history.get_history_for_prompt();
+        let chain_state = self.history.responses_api_chain();
+        let (prompt, reset_chain) = build_prompt_from_items(prompt_items, chain_state.as_ref());
+        if reset_chain {
+            self.reset_responses_api_chain();
+        }
+        prompt
+    }
+}
+
+pub(crate) fn response_item_id(item: &ResponseItem) -> Option<&str> {
+    match item {
+        ResponseItem::Message { id: Some(id), .. }
+        | ResponseItem::Reasoning { id, .. }
+        | ResponseItem::LocalShellCall { id: Some(id), .. }
+        | ResponseItem::FunctionCall { id: Some(id), .. }
+        | ResponseItem::CustomToolCall { id: Some(id), .. }
+        | ResponseItem::WebSearchCall { id: Some(id), .. } => Some(id.as_str()),
+        _ => None,
+    }
+}
+
+pub(crate) fn build_prompt_from_items(
+    prompt_items: Vec<ResponseItem>,
+    chain_state: Option<&ResponsesApiChainState>,
+) -> (Prompt, bool) {
+    let mut prompt = Prompt::default();
+    prompt.store_response = chain_state.is_some();
+
+    if let Some(state) = chain_state {
+        if let Some(last_message_id) = state.last_message_id.as_ref() {
+            if let Some(position) = prompt_items
+                .iter()
+                .position(|item| response_item_id(item) == Some(last_message_id.as_str()))
+            {
+                if let Some(previous_response_id) = state.last_response_id.clone() {
+                    prompt.previous_response_id = Some(previous_response_id);
+                }
+                prompt.input = prompt_items.into_iter().skip(position + 1).collect();
+                return (prompt, false);
+            }
+            prompt.input = prompt_items;
+            return (prompt, true);
+        }
+
+        if let Some(previous_response_id) = state.last_response_id.clone() {
+            prompt.previous_response_id = Some(previous_response_id);
+        }
+        prompt.input = prompt_items;
+        return (prompt, false);
+    }
+
+    prompt.input = prompt_items;
+    (prompt, false)
 }

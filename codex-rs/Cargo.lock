@@ -830,6 +830,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "codex-api-client"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "codex-app-server-protocol",
+ "codex-otel",
+ "codex-protocol",
+ "eventsource-stream",
+ "futures",
+ "maplit",
+ "regex-lite",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.16",
+ "tokio",
+ "tokio-util",
+ "toml",
+ "tracing",
+]
+
+[[package]]
 name = "codex-app-server"
 version = "0.0.0"
 dependencies = [
@@ -1039,6 +1062,7 @@ name = "codex-common"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "codex-api-client",
  "codex-app-server-protocol",
  "codex-core",
  "codex-protocol",
@@ -1059,6 +1083,7 @@ dependencies = [
  "base64",
  "bytes",
  "chrono",
+ "codex-api-client",
  "codex-app-server-protocol",
  "codex-apply-patch",
  "codex-async-utils",
@@ -1131,6 +1156,7 @@ dependencies = [
  "anyhow",
  "assert_cmd",
  "clap",
+ "codex-api-client",
  "codex-arg0",
  "codex-common",
  "codex-core",
@@ -1206,7 +1232,6 @@ name = "codex-git"
 version = "0.0.0"
 dependencies = [
  "assert_matches",
- "once_cell",
  "pretty_assertions",
  "regex",
  "schemars 0.8.22",
@@ -1296,6 +1321,7 @@ dependencies = [
  "assert_matches",
  "async-stream",
  "bytes",
+ "codex-api-client",
  "codex-core",
  "futures",
  "reqwest",
@@ -1437,6 +1463,7 @@ dependencies = [
  "chrono",
  "clap",
  "codex-ansi-escape",
+ "codex-api-client",
  "codex-app-server-protocol",
  "codex-arg0",
  "codex-common",
@@ -1670,6 +1697,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
+ "codex-api-client",
  "codex-core",
  "codex-protocol",
  "notify",

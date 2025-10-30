@@ -5,13 +5,13 @@ use std::time::Duration;
 use std::time::Instant;
 
 use crate::AuthManager;
-use crate::ModelProviderInfo;
 use crate::client::ModelClient;
-use crate::client_common::Prompt;
+use crate::client::StreamPayload;
 use crate::client_common::ResponseEvent;
 use crate::config::Config;
 use crate::protocol::SandboxPolicy;
 use askama::Template;
+use codex_api_client::ModelProviderInfo;
 use codex_otel::otel_event_manager::OtelEventManager;
 use codex_protocol::ConversationId;
 use codex_protocol::models::ContentItem;
@@ -120,17 +120,20 @@ pub(crate) async fn assess_command(
         .trim()
         .to_string();
 
-    let prompt = Prompt {
-        input: vec![ResponseItem::Message {
-            id: None,
-            role: "user".to_string(),
-            content: vec![ContentItem::InputText { text: user_prompt }],
-        }],
-        tools: Vec::new(),
-        parallel_tool_calls: false,
-        base_instructions_override: Some(system_prompt),
-        output_schema: Some(sandbox_assessment_schema()),
-    };
+    let prompt_items = vec![ResponseItem::Message {
+        id: None,
+        role: "user".to_string(),
+        content: vec![ContentItem::InputText { text: user_prompt }],
+    }];
+    let (mut prompt, _) = crate::state::build_prompt_from_items(prompt_items, None);
+    prompt.output_schema = Some(sandbox_assessment_schema());
+    prompt.instructions = crate::client_common::compute_full_instructions(
+        Some(system_prompt.as_str()),
+        &config.model_family,
+        false,
+    )
+    .into_owned();
+    let payload = StreamPayload { prompt };
 
     let child_otel =
         parent_otel.with_model(config.model.as_str(), config.model_family.slug.as_str());
@@ -148,7 +151,7 @@ pub(crate) async fn assess_command(
 
     let start = Instant::now();
     let assessment_result = timeout(SANDBOX_ASSESSMENT_TIMEOUT, async move {
-        let mut stream = client.stream(&prompt).await?;
+        let mut stream = client.stream(&payload).await?;
         let mut last_json: Option<String> = None;
         while let Some(event) = stream.next().await {
             match event {

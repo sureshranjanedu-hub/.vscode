@@ -51,8 +51,8 @@ use tracing::error;
 use tracing::info;
 use tracing::warn;
 
-use crate::ModelProviderInfo;
 use crate::client::ModelClient;
+use crate::client::StreamPayload;
 use crate::client_common::Prompt;
 use crate::client_common::ResponseEvent;
 use crate::config::Config;
@@ -64,8 +64,10 @@ use crate::error::CodexErr;
 use crate::error::Result as CodexResult;
 #[cfg(test)]
 use crate::exec::StreamOutput;
+use codex_api_client::ModelProviderInfo;
 // Removed: legacy executor wiring replaced by ToolOrchestrator flows.
 // legacy normalize_exec_result no longer used after orchestrator migration
+use crate::conversation_history::ResponsesApiChainState;
 use crate::mcp::auth::compute_auth_statuses;
 use crate::mcp_connection_manager::McpConnectionManager;
 use crate::model_family::find_family_for_model;
@@ -940,6 +942,12 @@ impl Session {
         self.send_raw_response_items(turn_context, items).await;
     }
 
+    async fn prompt_for_turn(&self, turn_context: &TurnContext) -> Prompt {
+        let supports_chain = turn_context.client.supports_responses_api_chaining();
+        let mut state = self.state.lock().await;
+        state.prompt_for_turn(supports_chain)
+    }
+
     fn reconstruct_history_from_rollout(
         &self,
         turn_context: &TurnContext,
@@ -976,6 +984,36 @@ impl Session {
     pub(crate) async fn replace_history(&self, items: Vec<ResponseItem>) {
         let mut state = self.state.lock().await;
         state.replace_history(items);
+    }
+
+    async fn update_responses_api_chain_state(
+        &self,
+        supports_responses_api_chaining: bool,
+        response_id: Option<String>,
+    ) {
+        let mut state = self.state.lock().await;
+        if !supports_responses_api_chaining {
+            state.reset_responses_api_chain();
+            return;
+        }
+
+        let Some(response_id) = response_id.filter(|id| !id.is_empty()) else {
+            state.reset_responses_api_chain();
+            return;
+        };
+
+        let mut history = state.clone_history();
+        let prompt_items = history.get_history_for_prompt();
+        let last_message_id = prompt_items
+            .iter()
+            .rev()
+            .find_map(crate::state::response_item_id)
+            .map(ToString::to_string);
+
+        state.set_responses_api_chain(ResponsesApiChainState {
+            last_response_id: Some(response_id),
+            last_message_id,
+        });
     }
 
     async fn persist_rollout_response_items(&self, items: &[ResponseItem]) {
@@ -1761,30 +1799,31 @@ pub(crate) async fn run_task(
             .collect::<Vec<ResponseItem>>();
 
         // Construct the input that we will send to the model.
-        let turn_input: Vec<ResponseItem> = {
-            sess.record_conversation_items(&turn_context, &pending_input)
-                .await;
-            sess.clone_history().await.get_history_for_prompt()
-        };
+        sess.record_conversation_items(&turn_context, &pending_input)
+            .await;
+        let prompt = sess.prompt_for_turn(&turn_context).await;
 
-        let turn_input_messages: Vec<String> = turn_input
-            .iter()
-            .filter_map(|item| match item {
-                ResponseItem::Message { content, .. } => Some(content),
-                _ => None,
-            })
-            .flat_map(|content| {
-                content.iter().filter_map(|item| match item {
-                    ContentItem::OutputText { text } => Some(text.clone()),
+        let turn_input_messages: Vec<String> = {
+            prompt
+                .input
+                .iter()
+                .filter_map(|item| match item {
+                    ResponseItem::Message { content, .. } => Some(content),
                     _ => None,
                 })
-            })
-            .collect();
+                .flat_map(|content| {
+                    content.iter().filter_map(|item| match item {
+                        ContentItem::OutputText { text } => Some(text.clone()),
+                        _ => None,
+                    })
+                })
+                .collect()
+        };
         match run_turn(
             Arc::clone(&sess),
             Arc::clone(&turn_context),
             Arc::clone(&turn_diff_tracker),
-            turn_input,
+            prompt,
             cancellation_token.child_token(),
         )
         .await
@@ -1870,7 +1909,7 @@ async fn run_turn(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
     turn_diff_tracker: SharedTurnDiffTracker,
-    input: Vec<ResponseItem>,
+    mut prompt: Prompt,
     cancellation_token: CancellationToken,
 ) -> CodexResult<TurnRunResult> {
     let mcp_tools = sess.services.mcp_connection_manager.list_all_tools();
@@ -1879,27 +1918,41 @@ async fn run_turn(
         Some(mcp_tools),
     ));
 
+    let tool_specs = router.specs();
+    let (tools_json, has_freeform_apply_patch) =
+        crate::tools::spec::tools_metadata_for_prompt(&tool_specs)?;
+    crate::conversation_history::format_prompt_items(&mut prompt.input, has_freeform_apply_patch);
+
+    let apply_patch_present = tool_specs.iter().any(|spec| spec.name() == "apply_patch");
+
+    let instructions = crate::client_common::compute_full_instructions(
+        turn_context.base_instructions.as_deref(),
+        &turn_context.client.get_model_family(),
+        apply_patch_present,
+    )
+    .into_owned();
+
     let model_supports_parallel = turn_context
         .client
         .get_model_family()
         .supports_parallel_tool_calls;
     let parallel_tool_calls = model_supports_parallel;
-    let prompt = Prompt {
-        input,
-        tools: router.specs(),
-        parallel_tool_calls,
-        base_instructions_override: turn_context.base_instructions.clone(),
-        output_schema: turn_context.final_output_json_schema.clone(),
-    };
+    prompt.instructions = instructions.clone();
+    prompt.tools = tools_json;
+    prompt.parallel_tool_calls = parallel_tool_calls;
+    prompt.output_schema = turn_context.final_output_json_schema.clone();
+
+    let payload = StreamPayload { prompt };
 
     let mut retries = 0;
     loop {
+        let attempt_payload = payload.clone();
         match try_run_turn(
             Arc::clone(&router),
             Arc::clone(&sess),
             Arc::clone(&turn_context),
             Arc::clone(&turn_diff_tracker),
-            &prompt,
+            attempt_payload,
             cancellation_token.child_token(),
         )
         .await
@@ -1980,9 +2033,11 @@ async fn try_run_turn(
     sess: Arc<Session>,
     turn_context: Arc<TurnContext>,
     turn_diff_tracker: SharedTurnDiffTracker,
-    prompt: &Prompt,
+    payload: StreamPayload,
     cancellation_token: CancellationToken,
 ) -> CodexResult<TurnRunResult> {
+    let supports_responses_api_chaining = payload.prompt.store_response;
+
     let rollout_item = RolloutItem::TurnContext(TurnContextItem {
         cwd: turn_context.cwd.clone(),
         approval_policy: turn_context.approval_policy,
@@ -1996,7 +2051,7 @@ async fn try_run_turn(
     let mut stream = turn_context
         .client
         .clone()
-        .stream(prompt)
+        .stream(&payload)
         .or_cancel(&cancellation_token)
         .await??;
 
@@ -2129,7 +2184,7 @@ async fn try_run_turn(
                 sess.update_rate_limits(&turn_context, snapshot).await;
             }
             ResponseEvent::Completed {
-                response_id: _,
+                response_id,
                 token_usage,
             } => {
                 sess.update_token_usage_info(&turn_context, token_usage.as_ref())
@@ -2139,6 +2194,11 @@ async fn try_run_turn(
                     let mut tracker = turn_diff_tracker.lock().await;
                     tracker.get_unified_diff()
                 };
+                sess.update_responses_api_chain_state(
+                    supports_responses_api_chaining,
+                    Some(response_id.clone()),
+                )
+                .await;
                 if let Ok(Some(unified_diff)) = unified_diff {
                     let msg = EventMsg::TurnDiff(TurnDiffEvent { unified_diff });
                     sess.send_event(&turn_context, msg).await;
