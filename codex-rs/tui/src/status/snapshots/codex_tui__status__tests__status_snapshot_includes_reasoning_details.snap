@@ -11,7 +11,8 @@ expression: sanitized
 │ information on rate limits and credits                              │
 │                                                                     │
 │  Model:            gpt-5-codex (reasoning high, summaries detailed) │
-│  Directory: [[workspace]]                                           │
+│  Home:             [[codex_home]]                                   │
+│  Directory:        [[workspace]]                                    │
 │  Approval:         on-request                                       │
 │  Sandbox:          workspace-write                                  │
 │  Agents.md:        <none>                                           │
