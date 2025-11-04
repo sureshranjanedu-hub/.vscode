@@ -152,6 +152,8 @@ async fn run_compact_task_inner(
         .collect();
     new_history.extend(ghost_snapshots);
     sess.replace_history(new_history).await;
+    sess.reset_last_token_usage().await;
+    sess.send_token_count_event(turn_context.as_ref()).await;
 
     let rollout_item = RolloutItem::Compacted(CompactedItem {
         message: summary_text.clone(),
