@@ -86,6 +86,9 @@ pub(crate) async fn process_items(
                     encrypted_content: encrypted_content.clone(),
                 });
             }
+            (ResponseItem::WebSearchCall { .. }, None) => {
+                items_to_record_in_conversation_history.push(item.clone());
+            }
             _ => {
                 warn!("Unexpected response item: {item:?} with response: {response:?}");
             }
