@@ -22,6 +22,8 @@ export type CodexExecArgs = {
   skipGitRepoCheck?: boolean;
   // --output-schema
   outputSchemaFile?: string;
+  // --system-prompt
+  systemPrompt?: string;
   // --config model_reasoning_effort
   modelReasoningEffort?: ModelReasoningEffort;
 };
@@ -56,6 +58,10 @@ export class CodexExec {
 
     if (args.outputSchemaFile) {
       commandArgs.push("--output-schema", args.outputSchemaFile);
+    }
+
+    if (args.systemPrompt) {
+      commandArgs.push("--system-prompt", args.systemPrompt);
     }
 
     if (args.modelReasoningEffort) {
