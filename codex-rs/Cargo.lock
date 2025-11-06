@@ -923,6 +923,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "codex-auto-updater"
+version = "0.0.0"
+dependencies = [
+ "async-trait",
+ "codex-internal-storage",
+ "pretty_assertions",
+ "semver",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.16",
+ "tokio",
+ "tracing",
+ "which",
+]
+
+[[package]]
 name = "codex-backend-client"
 version = "0.0.0"
 dependencies = [
@@ -1224,6 +1241,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "codex-internal-storage"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "thiserror 2.0.16",
+ "tokio",
+]
+
+[[package]]
 name = "codex-keyring-store"
 version = "0.0.0"
 dependencies = [
@@ -1445,6 +1471,7 @@ dependencies = [
  "codex-ansi-escape",
  "codex-app-server-protocol",
  "codex-arg0",
+ "codex-auto-updater",
  "codex-common",
  "codex-core",
  "codex-feedback",

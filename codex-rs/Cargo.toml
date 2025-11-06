@@ -39,6 +39,8 @@ members = [
     "utils/readiness",
     "utils/string",
     "utils/tokenizer",
+    "auto-updater",
+    "internal-storage",
 ]
 resolver = "2"
 
@@ -58,6 +60,7 @@ codex-app-server = { path = "app-server" }
 codex-app-server-protocol = { path = "app-server-protocol" }
 codex-apply-patch = { path = "apply-patch" }
 codex-arg0 = { path = "arg0" }
+codex-auto-updater = { path = "auto-updater" }
 codex-async-utils = { path = "async-utils" }
 codex-backend-client = { path = "backend-client" }
 codex-chatgpt = { path = "chatgpt" }
@@ -80,6 +83,7 @@ codex-responses-api-proxy = { path = "responses-api-proxy" }
 codex-rmcp-client = { path = "rmcp-client" }
 codex-stdio-to-uds = { path = "stdio-to-uds" }
 codex-tui = { path = "tui" }
+codex-internal-storage = { path = "internal-storage" }
 codex-utils-cache = { path = "utils/cache" }
 codex-utils-image = { path = "utils/image" }
 codex-utils-json-to-toml = { path = "utils/json-to-toml" }
@@ -169,6 +173,7 @@ sentry = "0.34.0"
 serde = "1"
 serde_json = "1"
 serde_with = "3.14"
+semver = "1"
 serial_test = "3.2.0"
 sha1 = "0.10.6"
 sha2 = "0.10"
